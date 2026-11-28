@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDate,
@@ -60,4 +61,20 @@ export class UpdateOrderItemsDto {
   @ValidateNested({ each: true })
   @Type(() => OrderItemSnapshotDto)
   orderItemSnapshot: OrderItemSnapshotDto[]
+}
+
+export class TransferOrderItemsDto {
+  @IsString()
+  @IsNotEmpty()
+  sourceOrderId: string;
+
+  @IsString()
+  @IsNotEmpty()
+  destinationTableId: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsString({ each: true })
+  itemIds: string[];
 }

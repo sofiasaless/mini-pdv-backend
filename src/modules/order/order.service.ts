@@ -1,9 +1,11 @@
+import { randomUUID } from "crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { BaseService } from "../../common/base/base.service";
 import { Collections } from "../../common/enum/collections.enum";
 import { HttpError } from "../../common/errors/http.error";
 import {
   CreateOrderDto,
+  TransferOrderItemsDto,
   UpdateOrderItemsDto
 } from "./dto/order.dto";
 import { Order, OrderStatus } from "./order.entity";
@@ -57,7 +59,11 @@ export class OrderService extends BaseService<Order> {
     }
 
     const docRef = this.setup().doc();
-    const entity = { ...data, id: docRef.id, createdAt: new Date() };
+    const entity = {
+      ...data,
+      id: docRef.id,
+      createdAt: new Date(),
+    } as Order;
     await docRef.set(entity);
     return entity;
   }
@@ -119,6 +125,151 @@ export class OrderService extends BaseService<Order> {
 
     await this.setup().doc(id).update({ orderItemSnapshot: remaining });
     return this.findById(id);
+  }
+
+  async transferOrderItems(
+    restaurantRef: string,
+    data: TransferOrderItemsDto,
+  ): Promise<{ source: Order | null; destination: Order }> {
+    const db = this.getDb();
+    const ordersCollection = this.setup();
+    const tablesCollection = db.collection(Collections.RESTAURANT_TABLES);
+
+    return db.runTransaction(async (transaction) => {
+      const sourceRef = ordersCollection.doc(data.sourceOrderId);
+      const sourceSnapshot = await transaction.get(sourceRef);
+
+      if (!sourceSnapshot.exists) {
+        throw new HttpError(404, "Pedido de origem não encontrado");
+      }
+
+      const source = this.mapDoc(sourceSnapshot);
+      if (source.restaurantRef !== restaurantRef) {
+        throw new HttpError(404, "Pedido de origem não encontrado");
+      }
+      this.assertStatus(source, OrderStatus.OCCUPIED);
+
+      if (source.restaurantTableRef === data.destinationTableId) {
+        throw new HttpError(
+          409,
+          "Mesa de destino deve ser diferente da mesa de origem",
+        );
+      }
+
+      const destinationTableRef = tablesCollection.doc(
+        data.destinationTableId,
+      );
+      const destinationTableSnapshot =
+        await transaction.get(destinationTableRef);
+
+      if (!destinationTableSnapshot.exists) {
+        throw new HttpError(404, "Mesa de destino não encontrada");
+      }
+
+      const destinationTable = destinationTableSnapshot.data()!;
+      if (destinationTable.restaurantRef !== restaurantRef) {
+        throw new HttpError(404, "Mesa de destino não encontrada");
+      }
+
+      const destinationPendingSnapshot = await transaction.get(
+        ordersCollection
+          .where("restaurantTableRef", "==", data.destinationTableId)
+          .where("isPaid", "==", false),
+      );
+
+      const destinationPending = destinationPendingSnapshot.docs
+        .map((doc) => ({ doc, order: this.mapDoc(doc) }))
+        .filter((entry) => entry.order.status !== OrderStatus.FINISHED);
+
+      if (
+        destinationPending.some(
+          (entry) => entry.order.status === OrderStatus.CLOSED,
+        )
+      ) {
+        throw new HttpError(
+          409,
+          "Mesa de destino está aguardando pagamento",
+        );
+      }
+
+      const destinationEntry = destinationPending.find(
+        (entry) => entry.order.status === OrderStatus.OCCUPIED,
+      );
+
+      const selectedIds = new Set(data.itemIds);
+      const sourceItems = source.orderItemSnapshot ?? [];
+      const movedItems = sourceItems.filter((item) =>
+        selectedIds.has(item.id),
+      );
+
+      if (movedItems.length !== selectedIds.size) {
+        throw new HttpError(
+          409,
+          "Alguns itens não estão mais disponíveis na mesa de origem",
+        );
+      }
+
+      const remainingItems = sourceItems.filter(
+        (item) => !selectedIds.has(item.id),
+      );
+      const transferredItems = movedItems.map((item) => ({
+        ...item,
+        id: randomUUID(),
+      }));
+
+      const destinationItems =
+        destinationEntry?.order.orderItemSnapshot ?? [];
+      const destinationOrderItems = [
+        ...destinationItems,
+        ...transferredItems,
+      ];
+
+      if (remainingItems.length === 0) {
+        transaction.delete(sourceRef);
+      } else {
+        transaction.update(sourceRef, { orderItemSnapshot: remainingItems });
+      }
+
+      let destinationOrderId: string;
+      let destinationCreatedAt: Date;
+
+      if (destinationEntry) {
+        destinationOrderId = destinationEntry.doc.id;
+        destinationCreatedAt = destinationEntry.order.createdAt;
+        transaction.update(destinationEntry.doc.ref, {
+          orderItemSnapshot: destinationOrderItems,
+        });
+      } else {
+        const destinationRef = ordersCollection.doc();
+        destinationOrderId = destinationRef.id;
+        destinationCreatedAt = new Date();
+        transaction.set(destinationRef, {
+          id: destinationRef.id,
+          createdAt: destinationCreatedAt,
+          orderItemSnapshot: transferredItems,
+          status: OrderStatus.OCCUPIED,
+          isPaid: false,
+          restaurantTableRef: data.destinationTableId,
+          restaurantRef,
+        } as Order);
+      }
+
+      return {
+        source:
+          remainingItems.length === 0
+            ? null
+            : { ...source, orderItemSnapshot: remainingItems },
+        destination: {
+          id: destinationOrderId,
+          createdAt: destinationCreatedAt,
+          orderItemSnapshot: destinationOrderItems,
+          status: OrderStatus.OCCUPIED,
+          isPaid: false,
+          restaurantTableRef: data.destinationTableId,
+          restaurantRef,
+        } as Order,
+      };
+    });
   }
 
   async requestBill(id: string, restaurantRef: string): Promise<Order> {

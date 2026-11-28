@@ -19,4 +19,5 @@ export class Order extends BaseEntity {
   isPaid: boolean;
   finishedAt?: Date;
   restaurantTableRef: string;
+  restaurantRef: string;
 }

@@ -3,7 +3,11 @@ import { validateDto } from "../../common/middlewares/validate";
 import { authMiddleware } from "../auth/middleware/auth.middleware";
 import { employeeMiddleware } from "../auth/middleware/employee.middleware";
 import { requireManager } from "../auth/middleware/role.middleware";
-import { CreateOrderDto, UpdateOrderItemsDto } from "./dto/order.dto";
+import {
+  CreateOrderDto,
+  TransferOrderItemsDto,
+  UpdateOrderItemsDto,
+} from "./dto/order.dto";
 import { orderService } from "./order.service";
 
 export const orderRouter = Router();
@@ -59,9 +63,26 @@ orderRouter.post(
   }),
 );
 
+orderRouter.post(
+  "/transfer",
+  authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
+  validateDto(TransferOrderItemsDto),
+  asyncHandler(async (req: Request, res: Response) => {
+    const result = await orderService.transferOrderItems(
+      req.user!.restaurantRef,
+      req.body as TransferOrderItemsDto,
+    );
+    res.json(result);
+  }),
+);
+
 orderRouter.put(
   "/remove-items/:id",
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   validateDto(UpdateOrderItemsDto),
   asyncHandler(async (req: Request, res: Response) => {
     const updated = await orderService.removeOrderItem(

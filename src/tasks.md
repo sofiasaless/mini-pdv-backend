@@ -9,7 +9,7 @@
 
 ## Pedidos
 
-- [] Transferir itens de uma mesa para outra
+- [x] Transferir itens de uma mesa para outra
 
 ## Garçons x Gerentes
 
