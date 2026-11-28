@@ -36,12 +36,23 @@ export class OrderService extends BaseService<Order> {
   }
 
   async create(data: CreateOrderDto): Promise<Order> {
-    const previousOrder = await this.setup()
+    const previousOrders = await this.setup()
       .where("restaurantTableRef", "==", data.restaurantTableRef)
       .where("isPaid", "==", false)
       .get();
 
-    if (previousOrder.size !== 0) {
+    const emptyOrders = previousOrders.docs.filter(
+      (doc) => (doc.data().orderItemSnapshot ?? []).length === 0,
+    );
+    const pendingOrders = previousOrders.docs.filter(
+      (doc) => (doc.data().orderItemSnapshot ?? []).length > 0,
+    );
+
+    if (emptyOrders.length > 0) {
+      await Promise.all(emptyOrders.map((doc) => doc.ref.delete()));
+    }
+
+    if (pendingOrders.length !== 0) {
       throw new HttpError(409, "Mesa com pedido pendente.");
     }
 
@@ -172,7 +183,16 @@ export class OrderService extends BaseService<Order> {
       .where("isPaid", "==", false)
       .get();
 
-    return snapshot.docs[0] ? this.mapDoc(snapshot.docs[0]) : undefined;
+    const doc = snapshot.docs[0];
+    if (!doc) return undefined;
+
+    const order = this.mapDoc(doc);
+    if ((order.orderItemSnapshot ?? []).length === 0) {
+      await doc.ref.delete();
+      return undefined;
+    }
+
+    return order;
   }
 }
 
