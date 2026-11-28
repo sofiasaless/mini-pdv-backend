@@ -1,11 +1,14 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { BaseService } from "../../common/base/base.service";
 import { Collections } from "../../common/enum/collections.enum";
+import { HttpError } from "../../common/errors/http.error";
 import {
   CreateOrderDto,
   UpdateOrderItemsDto
 } from "./dto/order.dto";
 import { Order, OrderStatus } from "./order.entity";
+
+const LEGACY_FREE_STATUS = "Livre";
 
 export class OrderService extends BaseService<Order> {
   constructor() {
@@ -14,11 +17,21 @@ export class OrderService extends BaseService<Order> {
 
   protected mapDoc(doc: FirebaseFirestore.DocumentSnapshot): Order {
     const order = super.mapDoc(doc);
+
+    if ((order.status as string) === LEGACY_FREE_STATUS) {
+      order.status = OrderStatus.FINISHED;
+    }
+
     order.orderItemSnapshot = (order.orderItemSnapshot ?? []).map((item) => ({
       ...item,
       createdAt:
         (item.createdAt as unknown as Timestamp)?.toDate?.() ?? item.createdAt,
     }));
+
+    order.finishedAt =
+      (order.finishedAt as unknown as Timestamp)?.toDate?.() ??
+      order.finishedAt;
+
     return order;
   }
 
@@ -28,8 +41,8 @@ export class OrderService extends BaseService<Order> {
       .where("isPaid", "==", false)
       .get();
 
-    if (previousOrder.size != 0) {
-      throw new Error("Mesa com pedido pendente.");
+    if (previousOrder.size !== 0) {
+      throw new HttpError(409, "Mesa com pedido pendente.");
     }
 
     const docRef = this.setup().doc();
@@ -38,27 +51,117 @@ export class OrderService extends BaseService<Order> {
     return entity;
   }
 
-  async addOrderItem(id: string, data: UpdateOrderItemsDto) {
+  private async requireOrder(
+    id: string,
+    restaurantRef: string,
+  ): Promise<Order> {
+    const order = await this.findByIdScoped(id, restaurantRef);
+    if (!order) {
+      throw new HttpError(404, "Pedido não encontrado");
+    }
+    return order;
+  }
+
+  private assertStatus(order: Order, expected: OrderStatus): void {
+    if (order.status !== expected) {
+      throw new HttpError(
+        409,
+        `Transição inválida: pedido está "${order.status}" e deveria estar "${expected}".`,
+      );
+    }
+  }
+
+  async addOrderItem(
+    id: string,
+    restaurantRef: string,
+    data: UpdateOrderItemsDto,
+  ): Promise<Order> {
+    const order = await this.requireOrder(id, restaurantRef);
+    this.assertStatus(order, OrderStatus.OCCUPIED);
+
     await this.setup()
       .doc(id)
       .update({
         orderItemSnapshot: FieldValue.arrayUnion(...data.orderItemSnapshot),
       });
+
+    return (await this.findById(id))!;
   }
 
-  async removeOrderItem(id: string, data: UpdateOrderItemsDto) {
-    await this.setup()
-      .doc(id)
-      .update({
-        orderItemSnapshot: FieldValue.arrayRemove(...data.orderItemSnapshot),
-      });
+  async removeOrderItem(
+    id: string,
+    restaurantRef: string,
+    data: UpdateOrderItemsDto,
+  ): Promise<Order | undefined> {
+    const order = await this.requireOrder(id, restaurantRef);
+    this.assertStatus(order, OrderStatus.OCCUPIED);
+
+    const removedIds = new Set(data.orderItemSnapshot.map((item) => item.id));
+    const remaining = (order.orderItemSnapshot ?? []).filter(
+      (item) => !removedIds.has(item.id),
+    );
+
+    if (remaining.length === 0) {
+      await this.setup().doc(id).delete();
+      return undefined;
+    }
+
+    await this.setup().doc(id).update({ orderItemSnapshot: remaining });
+    return this.findById(id);
   }
 
-  async closeOrder(id: string) {
-    await this.setup().doc(id).update(<Partial<Order>>{
+  async requestBill(id: string, restaurantRef: string): Promise<Order> {
+    const order = await this.requireOrder(id, restaurantRef);
+    this.assertStatus(order, OrderStatus.OCCUPIED);
+
+    await this.setup().doc(id).update({
+      status: OrderStatus.CLOSED,
+      isPaid: false,
+    });
+
+    return (await this.findById(id))!;
+  }
+
+  async finishOrder(id: string, restaurantRef: string): Promise<Order> {
+    const order = await this.requireOrder(id, restaurantRef);
+    this.assertStatus(order, OrderStatus.CLOSED);
+
+    await this.setup().doc(id).update({
+      status: OrderStatus.FINISHED,
       isPaid: true,
-      status: OrderStatus.FREE,
-    })
+      finishedAt: new Date(),
+    });
+
+    return (await this.findById(id))!;
+  }
+
+  async reopenOrder(id: string, restaurantRef: string): Promise<Order> {
+    const order = await this.requireOrder(id, restaurantRef);
+    this.assertStatus(order, OrderStatus.CLOSED);
+
+    await this.setup().doc(id).update({
+      status: OrderStatus.OCCUPIED,
+      isPaid: false,
+    });
+
+    return (await this.findById(id))!;
+  }
+
+  async listHistory(restaurantRef: string): Promise<Order[]> {
+    const snapshot = await this.setup()
+      .where("restaurantRef", "==", restaurantRef)
+      .where("isPaid", "==", true)
+      .get();
+
+    return snapshot.docs
+      .map((doc) => this.mapDoc(doc))
+      .filter((order) => order.status === OrderStatus.FINISHED)
+      .sort((a, b) => this.finishedTime(b) - this.finishedTime(a));
+  }
+
+  private finishedTime(order: Order): number {
+    const date = order.finishedAt ?? order.createdAt;
+    return date instanceof Date ? date.getTime() : 0;
   }
 
   async findByRestaurantTableId(

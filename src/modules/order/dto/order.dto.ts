@@ -7,7 +7,6 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
-  IsOptional,
   IsString,
   Min,
   ValidateNested,
@@ -51,22 +50,6 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty()
   restaurantTableRef: string;
-}
-
-export class UpdateOrderDto {
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => OrderItemSnapshotDto)
-  orderItemSnapshot?: OrderItemSnapshotDto[];
-
-  @IsOptional()
-  @IsEnum(OrderStatus)
-  status?: OrderStatus;
-
-  @IsOptional()
-  @IsBoolean()
-  isPaid?: boolean;
 }
 
 export class UpdateOrderItemsDto {

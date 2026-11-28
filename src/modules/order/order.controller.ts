@@ -1,11 +1,9 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { validateDto } from "../../common/middlewares/validate";
 import { authMiddleware } from "../auth/middleware/auth.middleware";
-import {
-  CreateOrderDto,
-  UpdateOrderDto,
-  UpdateOrderItemsDto
-} from "./dto/order.dto";
+import { employeeMiddleware } from "../auth/middleware/employee.middleware";
+import { requireManager } from "../auth/middleware/role.middleware";
+import { CreateOrderDto, UpdateOrderItemsDto } from "./dto/order.dto";
 import { orderService } from "./order.service";
 
 export const orderRouter = Router();
@@ -21,6 +19,16 @@ orderRouter.get(
   authMiddleware(),
   asyncHandler(async (req: Request, res: Response) => {
     res.json(await orderService.listByRestaurant(req.user!.restaurantRef));
+  }),
+);
+
+orderRouter.get(
+  "/history",
+  authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(await orderService.listHistory(req.user!.restaurantRef));
   }),
 );
 
@@ -52,32 +60,16 @@ orderRouter.post(
 );
 
 orderRouter.put(
-  "/:id",
-  authMiddleware(),
-  validateDto(UpdateOrderDto),
-  asyncHandler(async (req: Request, res: Response) => {
-    const updated = await orderService.updateScoped(
-      req.params.id,
-      req.user!.restaurantRef,
-      req.body,
-    );
-    if (!updated) {
-      res.status(404).json({ message: "Order not found" });
-      return;
-    }
-    res.json(updated);
-  }),
-);
-
-orderRouter.put(
   "/remove-items/:id",
   authMiddleware(),
   validateDto(UpdateOrderItemsDto),
   asyncHandler(async (req: Request, res: Response) => {
-    const body = req.body as UpdateOrderItemsDto;
-    const id = req.params.id as string;
-    const updated = await orderService.removeOrderItem(id, body);
-    res.json(updated);
+    const updated = await orderService.removeOrderItem(
+      req.params.id as string,
+      req.user!.restaurantRef,
+      req.body as UpdateOrderItemsDto,
+    );
+    res.json(updated ?? null);
   }),
 );
 
@@ -86,19 +78,47 @@ orderRouter.put(
   authMiddleware(),
   validateDto(UpdateOrderItemsDto),
   asyncHandler(async (req: Request, res: Response) => {
-    const body = req.body as UpdateOrderItemsDto;
-    const id = req.params.id as string;
-    const updated = await orderService.addOrderItem(id, body);
+    const updated = await orderService.addOrderItem(
+      req.params.id as string,
+      req.user!.restaurantRef,
+      req.body as UpdateOrderItemsDto,
+    );
     res.json(updated);
   }),
 );
 
 orderRouter.put(
-  "/close/:id",
+  "/request-bill/:id",
   authMiddleware(),
   asyncHandler(async (req: Request, res: Response) => {
-    const id = req.params.id as string;
-    const updated = await orderService.closeOrder(id);
+    const updated = await orderService.requestBill(
+      req.params.id as string,
+      req.user!.restaurantRef,
+    );
+    res.json(updated);
+  }),
+);
+
+orderRouter.put(
+  "/finish/:id",
+  authMiddleware(),
+  asyncHandler(async (req: Request, res: Response) => {
+    const updated = await orderService.finishOrder(
+      req.params.id as string,
+      req.user!.restaurantRef,
+    );
+    res.json(updated);
+  }),
+);
+
+orderRouter.put(
+  "/reopen/:id",
+  authMiddleware(),
+  asyncHandler(async (req: Request, res: Response) => {
+    const updated = await orderService.reopenOrder(
+      req.params.id as string,
+      req.user!.restaurantRef,
+    );
     res.json(updated);
   }),
 );
