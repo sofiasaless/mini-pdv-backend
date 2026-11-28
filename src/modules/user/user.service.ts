@@ -1,7 +1,7 @@
 import { BaseService } from '../../common/base/base.service';
 import { Collections } from '../../common/enum/collections.enum';
 import { hashPassword } from '../../common/functions/bcrypt.functions';
-import { User } from './user.entity';
+import { User, UserRole } from './user.entity';
 
 export class UserService extends BaseService<User> {
   constructor() {
@@ -21,6 +21,20 @@ export class UserService extends BaseService<User> {
     return entity;
   }
 
+  async update(
+    id: string,
+    data: Partial<Omit<User, 'id' | 'createdAt'>>,
+  ): Promise<User | undefined> {
+    if (data.password) {
+      return super.update(id, {
+        ...data,
+        password: await hashPassword(data.password),
+      });
+    }
+
+    return super.update(id, data);
+  }
+
   async findByNameAndRestaurant(
     name: string,
     restaurantId: string,
@@ -32,6 +46,14 @@ export class UserService extends BaseService<User> {
       .get();
     const doc = snapshot.docs[0];
     return doc ? this.mapDoc(doc) : undefined;
+  }
+
+  async countManagers(restaurantId: string): Promise<number> {
+    const snapshot = await this.setup()
+      .where('restaurantRef', '==', restaurantId)
+      .where('type', '==', UserRole.MANAGER)
+      .get();
+    return snapshot.size;
   }
 
   sanitize(user: User): Omit<User, 'password'> {

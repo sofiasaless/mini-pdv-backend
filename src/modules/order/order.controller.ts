@@ -20,7 +20,7 @@ orderRouter.get(
   "/",
   authMiddleware(),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json(await orderService.listByRestaurant(req.user!.id));
+    res.json(await orderService.listByRestaurant(req.user!.restaurantRef));
   }),
 );
 
@@ -30,7 +30,7 @@ orderRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const order = await orderService.findByIdScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
     );
     if (!order) {
       res.status(404).json({ message: "Order not found" });
@@ -45,7 +45,7 @@ orderRouter.post(
   authMiddleware(),
   validateDto(CreateOrderDto),
   asyncHandler(async (req: Request, res: Response) => {
-    req.body.restaurantRef = req.user!.id;
+    req.body.restaurantRef = req.user!.restaurantRef;
     const order = await orderService.create(req.body);
     res.status(201).json(order);
   }),
@@ -58,7 +58,7 @@ orderRouter.put(
   asyncHandler(async (req: Request, res: Response) => {
     const updated = await orderService.updateScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
       req.body,
     );
     if (!updated) {
@@ -109,7 +109,7 @@ orderRouter.delete(
   asyncHandler(async (req: Request, res: Response) => {
     const removed = await orderService.removeScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
     );
     if (!removed) {
       res.status(404).json({ message: "Order not found" });

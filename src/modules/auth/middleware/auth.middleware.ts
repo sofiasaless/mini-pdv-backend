@@ -9,7 +9,7 @@ export function authMiddleware() {
       const decoded = await getAuth().verifyIdToken(token);
 
       req.user = {
-        id: decoded.uid,
+        restaurantRef: decoded.uid,
       };
 
       return next();

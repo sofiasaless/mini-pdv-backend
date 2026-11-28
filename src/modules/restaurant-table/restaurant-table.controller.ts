@@ -7,6 +7,8 @@ import {
   UpdateRestaurantTableDto,
 } from './dto/restaurant-table.dto';
 import { authMiddleware } from '../auth/middleware/auth.middleware';
+import { employeeMiddleware } from '../auth/middleware/employee.middleware';
+import { requireManager } from '../auth/middleware/role.middleware';
 
 export const restaurantTableRouter = Router();
 
@@ -20,7 +22,7 @@ restaurantTableRouter.get(
   '/',
   authMiddleware(),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json(await restaurantTableService.listByRestaurant(req.user!.id));
+    res.json(await restaurantTableService.listByRestaurant(req.user!.restaurantRef));
   })
 );
 
@@ -30,7 +32,7 @@ restaurantTableRouter.get(
   asyncHandler(async (req: Request, res: Response) => {
     const table = await restaurantTableService.findByIdScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
     );
     if (!table) {
       res.status(404).json({ message: 'Restaurant table not found' });
@@ -43,11 +45,13 @@ restaurantTableRouter.get(
 restaurantTableRouter.post(
   '/bulk',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   validateDto(CreateManyRestaurantTableDto),
   asyncHandler(async (req: Request, res: Response) => {
     const tables = await restaurantTableService.createMany(
       req.body.quantity,
-      req.user!.id,
+      req.user!.restaurantRef,
     );
     res.status(201).json(tables);
   })
@@ -56,9 +60,11 @@ restaurantTableRouter.post(
 restaurantTableRouter.post(
   '/',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   validateDto(CreateRestaurantTableDto),
   asyncHandler(async (req: Request, res: Response) => {
-    req.body.restaurantRef = req.user!.id;
+    req.body.restaurantRef = req.user!.restaurantRef;
     const table = await restaurantTableService.create(req.body);
     res.status(201).json(table);
   })
@@ -67,11 +73,13 @@ restaurantTableRouter.post(
 restaurantTableRouter.put(
   '/:id',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   validateDto(UpdateRestaurantTableDto),
   asyncHandler(async (req: Request, res: Response) => {
     const updated = await restaurantTableService.updateScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
       req.body,
     );
     if (!updated) {
@@ -85,10 +93,12 @@ restaurantTableRouter.put(
 restaurantTableRouter.delete(
   '/:id',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   asyncHandler(async (req: Request, res: Response) => {
     const removed = await restaurantTableService.removeScoped(
       req.params.id,
-      req.user!.id,
+      req.user!.restaurantRef,
     );
     if (!removed) {
       res.status(404).json({ message: 'Restaurant table not found' });

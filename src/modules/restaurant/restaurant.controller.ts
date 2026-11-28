@@ -3,6 +3,8 @@ import { restaurantService } from './restaurant.service';
 import { validateDto } from '../../common/middlewares/validate';
 import { CreateRestaurantDto, UpdateRestaurantDto } from './dto/restaurant.dto';
 import { authMiddleware } from '../auth/middleware/auth.middleware';
+import { employeeMiddleware } from '../auth/middleware/employee.middleware';
+import { requireManager } from '../auth/middleware/role.middleware';
 
 export const restaurantRouter = Router();
 
@@ -16,7 +18,7 @@ restaurantRouter.get(
   '/me',
   authMiddleware(),
   asyncHandler(async (req: Request, res: Response) => {
-    const restaurant = await restaurantService.findById(req.user!.id);
+    const restaurant = await restaurantService.findById(req.user!.restaurantRef);
     if (!restaurant) {
       res.status(404).json({ message: 'Restaurant not found' });
       return;
@@ -37,9 +39,11 @@ restaurantRouter.post(
 restaurantRouter.put(
   '/',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   validateDto(UpdateRestaurantDto),
   asyncHandler(async (req: Request, res: Response) => {
-    const updated = await restaurantService.update(req.user!.id, req.body);
+    const updated = await restaurantService.update(req.user!.restaurantRef, req.body);
     if (!updated) {
       res.status(404).json({ message: 'Restaurant not found' });
       return;
@@ -51,8 +55,10 @@ restaurantRouter.put(
 restaurantRouter.delete(
   '/',
   authMiddleware(),
+  employeeMiddleware(),
+  requireManager(),
   asyncHandler(async (req: Request, res: Response) => {
-    const removed = await restaurantService.remove(req.user!.id);
+    const removed = await restaurantService.remove(req.user!.restaurantRef);
     if (!removed) {
       res.status(404).json({ message: 'Restaurant not found' });
       return;

@@ -27,7 +27,7 @@ authRouter.post(
   authMiddleware(),
   validateDto(EmployeeLoginDto),
   asyncHandler(async (req: Request, res: Response) => {
-    const user = await authService.employeeLogin(req.body, req.user!.id);
+    const user = await authService.employeeLogin(req.body, req.user!.restaurantRef);
     res.json(user);
   })
 );
