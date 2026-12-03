@@ -1,18 +1,13 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
 import { menuItemService } from './menu-item.service';
 import { validateDto } from '../../common/middlewares/validate';
+import { asyncHandler } from '../../common/middlewares/async-handler';
 import { CreateMenuItemDto, UpdateMenuItemDto } from './dto/menu-item.dto';
 import { authMiddleware } from '../auth/middleware/auth.middleware';
 import { employeeMiddleware } from '../auth/middleware/employee.middleware';
 import { requireManager } from '../auth/middleware/role.middleware';
 
 export const menuItemRouter = Router();
-
-const asyncHandler =
-  (fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) =>
-  (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res, next).catch(next);
-  };
 
 menuItemRouter.get(
   '/',
