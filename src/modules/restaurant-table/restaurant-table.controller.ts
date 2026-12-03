@@ -1,6 +1,7 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response } from 'express';
 import { restaurantTableService } from './restaurant-table.service';
 import { validateDto } from '../../common/middlewares/validate';
+import { asyncHandler } from '../../common/middlewares/async-handler';
 import {
   CreateRestaurantTableDto,
   CreateManyRestaurantTableDto,
@@ -11,12 +12,6 @@ import { employeeMiddleware } from '../auth/middleware/employee.middleware';
 import { requireManager } from '../auth/middleware/role.middleware';
 
 export const restaurantTableRouter = Router();
-
-const asyncHandler =
-  (fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) =>
-  (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res, next).catch(next);
-  };
 
 restaurantTableRouter.get(
   '/',

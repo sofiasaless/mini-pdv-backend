@@ -1,5 +1,6 @@
-import { NextFunction, Request, Response, Router } from "express";
+import { Request, Response, Router } from "express";
 import { validateDto } from "../../common/middlewares/validate";
+import { asyncHandler } from "../../common/middlewares/async-handler";
 import { authMiddleware } from "../auth/middleware/auth.middleware";
 import { employeeMiddleware } from "../auth/middleware/employee.middleware";
 import { requireManager } from "../auth/middleware/role.middleware";
@@ -11,12 +12,6 @@ import {
 import { orderService } from "./order.service";
 
 export const orderRouter = Router();
-
-const asyncHandler =
-  (fn: (req: Request, res: Response, next: NextFunction) => Promise<void>) =>
-  (req: Request, res: Response, next: NextFunction) => {
-    fn(req, res, next).catch(next);
-  };
 
 orderRouter.get(
   "/",
